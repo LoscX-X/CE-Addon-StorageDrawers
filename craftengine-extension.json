@@ -1,0 +1,17 @@
+{
+  "name": {
+    "en": "StorageDrawers",
+    "zh-Hans": "储物抽屉"
+  },
+  "author": {
+    "en": "LoscX",
+    "zh-Hans": "LoscX"
+  },
+  "description": {
+    "en": "Right-click twice to store matching items. Drawers show item counts.",
+    "zh-Hans": "对准抽屉连按两次右键，批量存入背包中的同类物品。抽屉正面显示数量。"
+  },
+  "icon": "assets/icon.png",
+  "background": "assets/drawers.png",
+  "accent": "#BC9862"
+}
