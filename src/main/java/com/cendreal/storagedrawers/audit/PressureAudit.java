@@ -40,9 +40,11 @@ final class PressureAudit {
         var single=at(340,30,340);var neighbor=at(341,30,340);place("oak_full_drawers_1",single);place("oak_full_drawers_1",neighbor);
         var remote=drawer(single);remote.install(RemoteBinding.bind(Item.byId(Key.of("storagedrawers:remote_upgrade")),controller));
         check(passed,"single remote connects only its bound drawer",controller.container().view().drawers().contains(remote)&&!controller.container().view().drawers().contains(drawer(neighbor)));
+        check(passed,"single remote does not connect the adjacent drawer back to the controller",plugin.getApi().network(neighbor).isEmpty());
         check(passed,"API resolves the controller of an isolated bound remote",plugin.getApi().network(single).isPresent());
         remote.replaceUpgrade(0,RemoteBinding.bind(Item.byId(Key.of("storagedrawers:remote_group_upgrade")),controller));
         check(passed,"group remote includes adjacent loaded drawers",controller.container().view().drawers().contains(drawer(neighbor)));
+        check(passed,"a group member resolves its controller",plugin.getApi().network(neighbor).equals(plugin.getApi().network(single)));
         var shorter=new YamlConfiguration();shorter.set("controller.range",50);shorter.set("controller.remote.max-group-range",15);index.configure(shorter);
         check(passed,"configured remote range excludes a more distant bound group",!controller.container().view().drawers().contains(remote));index.configure(plugin.getConfig());
         var container=controller.container();container.canPlaceItem(0,item(Material.STONE));container.getItem(1);long searches=index.traversals();

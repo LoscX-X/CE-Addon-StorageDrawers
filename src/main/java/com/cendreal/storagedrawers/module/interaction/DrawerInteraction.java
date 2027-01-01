@@ -63,9 +63,24 @@ public final class DrawerInteraction {
         }
         if(slot<0)return InteractionResult.PASS;
         long now=System.nanoTime();
-        if(player.uuid().equals(drawer.lastPlayer) && drawer.lastSlot==slot && now-drawer.lastClick<500_000_000L && !drawer.template(slot).isEmpty()) {
-            depositInventory(drawer,slot,player);drawer.lastPlayer=null;
-        } else {if(!hand.isEmpty())hand.shrink(drawer.put(slot,hand,hand.count(),player));drawer.lastPlayer=player.uuid();drawer.lastClick=now;drawer.lastSlot=slot;}
+        if(player.uuid().equals(drawer.lastPlayer) && drawer.lastSlot==slot && now-drawer.lastClick<500_000_000L
+                && drawer.lastDepositSlot>=0 && !drawer.template(drawer.lastDepositSlot).isEmpty()) {
+            depositInventory(drawer,drawer.lastDepositSlot,player);
+            drawer.lastPlayer=null;
+        } else {
+            int destination=slot;
+            if(!hand.isEmpty()) {
+                boolean newChain=behavior.layout.compacting() && drawer.template(0).isEmpty();
+                int used=drawer.put(slot,hand,hand.count(),player);
+                // On first use the clicked cell can differ from the deposited denomination.
+                if(newChain && used>0)destination=drawer.find(hand);
+                hand.shrink(used);
+            }
+            drawer.lastPlayer=player.uuid();
+            drawer.lastClick=now;
+            drawer.lastSlot=slot;
+            drawer.lastDepositSlot=destination;
+        }
         return InteractionResult.SUCCESS_AND_CANCEL;
     }
     private static void depositInventory(DrawerController drawer,int slot,Player player) {

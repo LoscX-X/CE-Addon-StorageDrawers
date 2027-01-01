@@ -15,6 +15,8 @@ import net.momirealms.craftengine.libraries.nbt.CompoundTag;
 public final class DrawerTransform {
     public static boolean apply(DrawerController source,Item held,Player player){
         if(source.behavior.framed||!source.behavior.layout.kind().equals("standard"))return false;
+        // Repartitioning consumes the material, so it must not carry another inventory.
+        if(held.hasTag(DrawerController.DATA_KEY))return false;
         var definition=CraftEngineBlocks.byId(held.id());if(definition==null)return false;
         var behavior=definition.defaultState().behavior().getFirst(DrawerBehavior.class);if(behavior==null||behavior.framed)return false;
         boolean trim=behavior.layout.kind().equals("trim");

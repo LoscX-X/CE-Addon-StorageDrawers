@@ -24,7 +24,17 @@ public final class FramingController extends NodeController {
     public boolean set(int slot,Item item){if(slot<0||slot>3||!accepts(slot,item))return false;Item[] before=beforeInputs();
         if(slot==0&&!item.isEmpty()){FrameData frame=FrameData.read(item);if(!frame.side().isEmpty()){
             if(!input[1].isEmpty()||!input[2].isEmpty()||!input[3].isEmpty())return false;
-            Item base=frame.baseItem()==null?Item.byId(Key.of(frame.base())):ItemStackUtils.wrap(ItemStackUtils.parseCachedMinecraftItem(frame.baseItem(),frame.dataVersion()));base.count(item.count());if(item.getSparrowTag(DrawerController.DATA_KEY) instanceof CompoundTag stored){var copy=stored.copy();copy.putString("block",base.id().toString());base.setSparrowTag(copy,DrawerController.DATA_KEY);base.maxStackSize(1);}input[0]=base;
+            Item base=frame.baseItem()==null?Item.byId(Key.of(frame.base())):ItemStackUtils.wrap(ItemStackUtils.parseCachedMinecraftItem(frame.baseItem(),frame.dataVersion()));
+            // Older frames also saved the pre-framing inventory in base_item.
+            FrameLibrary.clearStoredContents(base);
+            base.count(item.count());
+            if(item.getSparrowTag(DrawerController.DATA_KEY) instanceof CompoundTag stored){
+                var copy=stored.copy();
+                copy.putString("block",base.id().toString());
+                base.setSparrowTag(copy,DrawerController.DATA_KEY);
+                base.maxStackSize(1);
+            }
+            input[0]=base;
             String[] parts={frame.side(),frame.trim(),frame.front()};for(int i=0;i<3;i++)input[i+1]=parts[i].isEmpty()?Item.empty():Item.byId(Key.of(parts[i])).count(item.count());changed();publishInputs(before);return true;
         }}
         input[slot]=item.copy();changed();publishInputs(before);return true;

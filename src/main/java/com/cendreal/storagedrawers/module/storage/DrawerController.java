@@ -46,6 +46,7 @@ public final class DrawerController extends NodeController {
     public UUID lastPlayer;
     public long lastClick;
     public int lastSlot=-1;
+    public int lastDepositSlot=-1;
     public DrawerController(BlockEntity entity,DrawerBehavior behavior) {
         super(entity,behavior);
         quantity=StorageDrawersCE.instance().getConfig().getBoolean("display.front-quantity-default",true);
@@ -83,6 +84,7 @@ public final class DrawerController extends NodeController {
     public boolean replaceSlot(int slot,Item item,int amount){
         if(slot<0||slot>=size()||amount<0||missing[slot]||item.isEmpty()&&amount!=0||!blockEntity.isValid())return false;
         if(behavior.layout.compacting()){
+            if(templates[slot].isEmpty() && !templates[0].isEmpty())return false;
             if(item.isEmpty())return replaceCompacting(item,0);
             if(templates[slot].isEmpty()||!templates[slot].isSimilar(item))return false;
             long value=(long)amount*factors[slot];if(value>maxUnits()||!StorageEvents.replace(this,slot,item,amount))return false;
@@ -114,24 +116,33 @@ public final class DrawerController extends NodeController {
     public boolean canAccess(Player player) {return owner==null || player!=null && owner.equals(player.uuid());}
     public boolean has(String upgrade) {return upgrades.contains(upgrade);}
     public List<String> upgrades() {return List.copyOf(upgrades);}
+    private int stackCapacity() {
+        return has("one_stack_upgrade")?1:behavior.layout.baseStacks()*Upgrades.multiplier(upgrades);
+    }
     public int capacity(int slot) {
         if(behavior.layout.compacting())return (int)(maxUnits()/factors[slot]);
         if(has("creative_storage_upgrade")||has("creative_vending_upgrade"))return Integer.MAX_VALUE;
-        long stacks=has("one_stack_upgrade")?1L:behavior.layout.baseStacks()*(long)Upgrades.multiplier(upgrades);
-        int reference=behavior.layout.compacting()?0:slot;
-        int maxStack=templates[reference].isEmpty()?64:templates[reference].maxStackSize();
-        long capacity=stacks*maxStack;
+        int maxStack=templates[slot].isEmpty()?64:templates[slot].maxStackSize();
+        long capacity=(long)stackCapacity()*maxStack;
         return (int)Math.min(Integer.MAX_VALUE,capacity);
     }
     public long room(int slot) {if(has("creative_vending_upgrade"))return Integer.MAX_VALUE;return behavior.layout.compacting()?Math.max(0,(maxUnits()-units)/factors[slot]):Math.max(0,(long)capacity(slot)-count(slot));}
-    private long maxUnits() {if(has("creative_storage_upgrade")||has("creative_vending_upgrade"))return Integer.MAX_VALUE;long stacks=has("one_stack_upgrade")?1L:behavior.layout.baseStacks()*(long)Upgrades.multiplier(upgrades);int stackSize=templates[0].isEmpty()?64:templates[0].maxStackSize();return Math.min(Integer.MAX_VALUE,stacks*stackSize*factors[0]);}
+    private long maxUnits() {
+        if(has("creative_storage_upgrade")||has("creative_vending_upgrade"))return Integer.MAX_VALUE;
+        int stackSize=templates[0].isEmpty()?64:templates[0].maxStackSize();
+        return Math.min(Integer.MAX_VALUE,(long)stackCapacity()*stackSize*factors[0]);
+    }
     public boolean accepts(int slot,Item input) {
         return accepts(slot,input,false);
     }
     public boolean accepts(int slot,Item input,boolean manual) {
         if(input==null || input.isEmpty() || !blockEntity.isValid() || missing[slot]) return false;
         if(!StorageDrawersCE.instance().getConfig().getBoolean("filled-drawers.allow-in-drawers",false)&&com.cendreal.storagedrawers.module.portability.PortablePolicy.drawerPayload(input))return false;
-        if(templates[slot].isEmpty()) return manual||!locked;
+        if(templates[slot].isEmpty()) {
+            // All tiers share one balance. An unused tier cannot hold a second item type.
+            if(behavior.layout.compacting() && (!templates[0].isEmpty() || units!=0)) return false;
+            return manual||!locked;
+        }
         return templates[slot].isSimilar(input) || has("conversion_upgrade") && StorageDrawersCE.instance().equivalence().equivalent(templates[slot],input);
     }
     public int put(int slot,Item input,int requested) {
@@ -142,8 +153,12 @@ public final class DrawerController extends NodeController {
         if(!StorageEvents.transfer(this,slot,input,requested,true,actor))return 0;
         Item previous=templates[slot];
         if(behavior.layout.compacting() && templates[0].isEmpty() && (!locked||actor!=null)) {
+            if(units!=0 || !accepts(slot,input,actor!=null)) return 0;
             var chain=StorageDrawersCE.instance().compactingRules().chain(input,size());
-            if(chain==null) templates[0]=input.copyWithCount(1);
+            if(chain==null) {
+                Arrays.fill(factors,1);
+                templates[0]=input.copyWithCount(1);
+            }
             else {System.arraycopy(chain.items(),0,templates,0,size());System.arraycopy(chain.factors(),0,factors,0,size());}
             slot=find(input); if(slot<0) return 0;
         }
@@ -234,20 +249,38 @@ public final class DrawerController extends NodeController {
     public int signal() {
         if(!has("redstone_upgrade") && !has("min_redstone_upgrade") && !has("max_redstone_upgrade")) return 0;
         double fill=has("min_redstone_upgrade")?1:0;
-        for(int i=0;i<size();i++) {double f=templates[i].isEmpty()?0:(double)count(i)/(behavior.layout.compacting()?Math.max(1,maxUnits()/factors[i]):capacity(i));
-            if(has("min_redstone_upgrade")) fill=Math.min(fill,f);else if(has("max_redstone_upgrade")) fill=Math.max(fill,f);else fill+=f/size();}
+        int cells=0;
+        for(int i=0;i<size();i++) {
+            if(behavior.layout.compacting() && templates[i].isEmpty())continue;
+            cells++;
+            double f=templates[i].isEmpty()?0:(double)count(i)/Math.max(1,capacity(i));
+            if(has("min_redstone_upgrade"))fill=Math.min(fill,f);
+            else if(has("max_redstone_upgrade"))fill=Math.max(fill,f);
+            else fill+=f;
+        }
+        if(cells==0)return 0;
+        if(has("redstone_upgrade"))fill/=cells;
         return fill<=0?0:Math.min(15,1+(int)Math.floor(fill*14));
     }
     private int previousSignal;
+    // Compacting events book the shared amount once, at the last physical slot.
+    // A two-tier recipe in a three-slot drawer still needs the actual unit item.
+    private Item eventTemplate(int slot) {
+        if(behavior.layout.compacting() && slot==size()-1){
+            while(slot>0 && templates[slot].isEmpty())slot--;
+        }
+        return templates[slot];
+    }
     public void changed(Player actor){if(actor==null)changed();else StorageContext.run((org.bukkit.entity.Player)actor.platformPlayer(),StorageContext.actor(actor).cause(),()->{changed();});}
     public void changed() {
         if(batchDepth>0){batchDirty=true;return;}
         java.util.List<com.cendreal.storagedrawers.api.event.StorageSlotChangeEvent> notifications=StorageEvents.slotsObserved()&&blockEntity.world!=null?new ArrayList<>():null;
         boolean identity=false;for(int i=0;i<size();i++){
-            if(previousTemplates[i]!=templates[i])identity=true;
+            Item current=eventTemplate(i);
+            if(previousTemplates[i]!=current)identity=true;
             long amount=behavior.layout.compacting()?(i==size()-1?units:0):counts[i];
-            if(notifications!=null&&(previousAmounts[i]!=amount||previousTemplates[i]!=templates[i]&&!previousTemplates[i].isSimilar(templates[i])))notifications.add(StorageEvents.change(this,com.cendreal.storagedrawers.api.event.StorageSlotChangeEvent.Kind.CONTENTS,i,previousTemplates[i],previousAmounts[i],templates[i],amount));
-            previousTemplates[i]=templates[i];previousAmounts[i]=amount;
+            if(notifications!=null&&(previousAmounts[i]!=amount||previousTemplates[i]!=current&&!previousTemplates[i].isSimilar(current)))notifications.add(StorageEvents.change(this,com.cendreal.storagedrawers.api.event.StorageSlotChangeEvent.Kind.CONTENTS,i,previousTemplates[i],previousAmounts[i],current,amount));
+            previousTemplates[i]=current;previousAmounts[i]=amount;
         }
         StorageDrawersCE.instance().networks().contentsChanged(this,identity);
         collector.refresh();
@@ -284,6 +317,7 @@ public final class DrawerController extends NodeController {
     @Override public void loadCustomData(CompoundTag root) {super.loadCustomData(root);CompoundTag data=root.getCompound(DATA_KEY);if(data!=null) loadContents(data);}
     @Override public void loadCustomDataFromItem(Item item) {super.loadCustomDataFromItem(item);if(item.getSparrowTag(DATA_KEY) instanceof CompoundTag data) loadContents(data);}
     private void loadContents(CompoundTag data) {
+        var oldRemote=remote;
         int format=data.getInt("version",0);
         if((format!=1&&format!=CONTENTS_VERSION) || !data.getString("block","").equals(behavior.block().id().toString())) throw new IllegalArgumentException("Incompatible StorageDrawers contents");
         int version=data.getInt("data_version",VersionHelper.WORLD_VERSION);
@@ -303,19 +337,24 @@ public final class DrawerController extends NodeController {
             Tag tag=slot.get("item");templates[i]=tag==null?Item.empty():ItemStackUtils.wrap(ItemStackUtils.parseCachedMinecraftItem(tag,version)).copyWithCount(1);
         }
         for(var d:displays)d.sync(false);statusDisplay.sync(false);collector.refresh();previousSignal=signal();
-        for(int i=0;i<size();i++){previousTemplates[i]=templates[i];previousAmounts[i]=behavior.layout.compacting()?(i==size()-1?units:0):counts[i];}
+        for(int i=0;i<size();i++){previousTemplates[i]=eventTemplate(i);previousAmounts[i]=behavior.layout.compacting()?(i==size()-1?units:0):counts[i];}
+        // CE can load the block entity before applying its portable item data.
+        if(!Objects.equals(oldRemote,remote))StorageDrawersCE.instance().networks().changed(this);
     }
     public Item detach(int slot){
         if(behavior.layout.compacting() || missing[slot]||!StorageDrawersCE.instance().getConfig().getBoolean("detached-drawers.enabled",true))return Item.empty();
         boolean full=!templates[slot].isEmpty();Item result=Item.byId(net.momirealms.craftengine.core.util.Key.of("storagedrawers:"+(full?"detached_drawer_full":"detached_drawer")));
-        var data=new CompoundTag();data.putInt("count",counts[slot]);data.putInt("capacity",capacity(slot));data.putInt("stacks",has("one_stack_upgrade")?1:behavior.layout.baseStacks()*Upgrades.multiplier(upgrades));data.putInt("stack_size",full?templates[slot].maxStackSize():64);data.putBoolean("heavy",!has("portability_upgrade"));data.putInt("data_version",VersionHelper.WORLD_VERSION);if(full)data.put("item",ItemStackUtils.saveMinecraftItemStackAsTag(templates[slot].minecraftItem()));result.setSparrowTag(data,"storagedrawers:detached");if(full)result.maxStackSize(1);
+        var data=new CompoundTag();data.putInt("count",counts[slot]);data.putInt("capacity",capacity(slot));data.putInt("stacks",stackCapacity());data.putInt("stack_size",full?templates[slot].maxStackSize():64);data.putBoolean("heavy",!has("portability_upgrade"));data.putInt("data_version",VersionHelper.WORLD_VERSION);if(full)data.put("item",ItemStackUtils.saveMinecraftItemStackAsTag(templates[slot].minecraftItem()));result.setSparrowTag(data,"storagedrawers:detached");if(full)result.maxStackSize(1);
         templates[slot]=Item.empty();counts[slot]=0;missing[slot]=true;changed();return result;
     }
     public boolean attach(int slot,Item detached){return attach(slot,detached,null);}
     public boolean attach(int slot,Item detached,Player actor){
         if(behavior.layout.compacting() || !missing[slot])return false;
+        var id=detached.customId().orElse(null);
+        if(id==null || !id.namespace().equals("storagedrawers")
+                || !(id.value().equals("detached_drawer") || id.value().equals("detached_drawer_full")))return false;
         Item prototype=Item.empty();int amount=0;
-        if(detached.getSparrowTag("storagedrawers:detached") instanceof CompoundTag data){amount=data.getInt("count",0);if(data.get("item")!=null)prototype=ItemStackUtils.wrap(ItemStackUtils.parseCachedMinecraftItem(data.get("item"),data.getInt("data_version",VersionHelper.WORLD_VERSION))).copyWithCount(1);if(StorageDrawersCE.instance().getConfig().getBoolean("detached-drawers.force-capacity-check",false)&&data.getInt("stacks",32)<behavior.layout.baseStacks()*Upgrades.multiplier(upgrades))return false;}
+        if(detached.getSparrowTag("storagedrawers:detached") instanceof CompoundTag data){amount=data.getInt("count",0);if(data.get("item")!=null)prototype=ItemStackUtils.wrap(ItemStackUtils.parseCachedMinecraftItem(data.get("item"),data.getInt("data_version",VersionHelper.WORLD_VERSION))).copyWithCount(1);if(StorageDrawersCE.instance().getConfig().getBoolean("detached-drawers.force-capacity-check",false)&&data.getInt("stacks",32)<stackCapacity())return false;}
         Item old=templates[slot];templates[slot]=prototype;
         if(amount<0 || amount>capacity(slot)){templates[slot]=old;return false;}
         counts[slot]=amount;missing[slot]=false;if(amount>0)BalanceService.balance(this,prototype,actor);changed();return true;

@@ -34,9 +34,28 @@ public final class NetworkIndex {
         View cached=w.views.get(start);if(cached!=null)return cached;
         List<NodeController> nodes=walk(w,start);
         NodeController root=start.behavior.layout.kind().equals("controller")?start:nodes.stream().filter(n->n.behavior.layout.kind().equals("controller")).min(Comparator.comparingLong(n->n.blockEntity().pos.asLong())).orElse(null);
-        if(root==null&&start instanceof DrawerController drawer&&drawer.remote()!=null){var bound=w.nodes.get(drawer.remote().position());if(bound!=null&&bound.behavior.layout.kind().equals("controller")&&within(start.blockEntity().pos,bound.blockEntity().pos,drawer.remoteGroup()?remoteGroupRange:remoteRange))root=bound;}
+        if(root==null && !w.bindings.isEmpty()){
+            // The binding index contains only remotes in this world. A single remote
+            // connects itself, while a group remote can also connect its neighbours.
+            for(var node:nodes) {
+                if(!(node instanceof DrawerController drawer) || (node!=start && !drawer.remoteGroup()))continue;
+                var position=w.bindings.get(drawer);
+                if(position==null)continue;
+                var bound=w.nodes.get(position);
+                if(bound==null || !bound.behavior.layout.kind().equals("controller"))continue;
+                var group=view(bound);
+                if(start instanceof DrawerController member && !group.drawers().contains(member))continue;
+                if(!group.drawers().contains(drawer))continue;
+                root=bound;
+                break;
+            }
+        }
         if(root==null){View result=new View(null,List.of(),w.revision);w.views.put(start,result);return result;}
-        if(root!=start) nodes=walk(w,root);
+        if(root!=start) {
+            View result=view(root);
+            w.views.put(start,result);
+            return result;
+        }
         List<DrawerController> drawers=new ArrayList<>();for(var n:nodes) if(n instanceof DrawerController d) drawers.add(d);
         drawers.sort(Comparator.<DrawerController>comparingInt(DrawerController::priority).reversed().thenComparingLong(d->d.blockEntity().pos.asLong()));
         View result=new View(root,List.copyOf(drawers),w.revision);w.views.put(start,result);return result;

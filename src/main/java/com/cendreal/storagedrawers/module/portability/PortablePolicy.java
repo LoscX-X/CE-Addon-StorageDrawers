@@ -21,7 +21,18 @@ public final class PortablePolicy {
     public static boolean drawerPayload(Item item){if(item.customId().isEmpty()||!item.hasTag(DrawerController.DATA_KEY)&&!item.hasTag("storagedrawers:frame"))return false;var definition=CraftEngineBlocks.byId(item.id());var behavior=definition==null?null:definition.defaultState().behavior().getFirst(com.cendreal.storagedrawers.compatibility.craftengine.DrawerBehavior.class);return behavior!=null&&behavior.layout.storage();}
     public static boolean forbiddenInContainerItem(Item item){String id=DrawerInteraction.tool(item);var config=StorageDrawersCE.instance().getConfig();if(id.startsWith("detached_drawer"))return !config.getBoolean("detached-drawers.allow-in-container-items",false);if(item.customId().isEmpty())return false;var block=CraftEngineBlocks.byId(item.id());var behavior=block==null?null:block.defaultState().behavior().getFirst(com.cendreal.storagedrawers.compatibility.craftengine.DrawerBehavior.class);return behavior!=null&&behavior.layout.storage()&&!config.getBoolean("filled-drawers.allow-in-container-items",false);}
     private boolean forbidden(ItemStack stack){return stack!=null&&!stack.isEmpty()&&forbiddenInContainerItem(BukkitAdaptor.adapt(stack));}
-    public void click(InventoryClickEvent event){var top=event.getView().getTopInventory();if(top.getType()==InventoryType.SHULKER_BOX){boolean insert=event.getRawSlot()>=0&&event.getRawSlot()<top.getSize()&&forbidden(event.getCursor())||event.isShiftClick()&&event.getRawSlot()>=top.getSize()&&forbidden(event.getCurrentItem());if(event.getClick()==ClickType.NUMBER_KEY&&event.getRawSlot()>=0&&event.getRawSlot()<top.getSize())insert|=forbidden(event.getWhoClicked().getInventory().getItem(event.getHotbarButton()));if(insert){event.setCancelled(true);return;}}
+    public void click(InventoryClickEvent event){
+        var top=event.getView().getTopInventory();
+        if(top.getType()==InventoryType.SHULKER_BOX){
+            boolean targetsBox=event.getRawSlot()>=0 && event.getRawSlot()<top.getSize();
+            boolean insert=targetsBox && forbidden(event.getCursor())
+                || event.isShiftClick() && event.getRawSlot()>=top.getSize() && forbidden(event.getCurrentItem());
+            if(targetsBox && event.getClick()==ClickType.NUMBER_KEY)
+                insert|=forbidden(event.getWhoClicked().getInventory().getItem(event.getHotbarButton()));
+            if(targetsBox && event.getClick()==ClickType.SWAP_OFFHAND)
+                insert|=forbidden(event.getWhoClicked().getInventory().getItemInOffHand());
+            if(insert){event.setCancelled(true);return;}
+        }
         ItemStack current=event.getCurrentItem(),cursor=event.getCursor();if(bundle(current)&&forbidden(cursor)||bundle(cursor)&&forbidden(current))event.setCancelled(true);
     }
     private boolean bundle(ItemStack item){return item!=null&&(item.getType()==Material.BUNDLE||item.getType().name().endsWith("_BUNDLE"));}

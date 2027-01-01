@@ -46,7 +46,12 @@ final class CoreProtectAudit {
                 if(!ready)throw new AssertionError("CoreProtect persisted transactions: simple="+describe(first==null?List.of():first)+" multi="+describe(second==null?List.of():second)+" large="+describe(third==null?List.of():third)+" nativeInput="+describe(nativeInput==null?List.of():nativeInput)+" nativeOutput="+describe(nativeOutput==null?List.of():nativeOutput));
                 if(first.stream().filter(row->row.getType()==Material.DIAMOND).anyMatch(row->row.getMetadata()==null||row.getMetadata().length==0)||first.stream().filter(row->row.getPlayer().equals("DrawerAudit")&&row.getActionId()==1).mapToInt(ContainerResult::getAmount).sum()!=19||first.stream().filter(row->row.getPlayer().equals("#CE-Addon-StorageDrawers")&&row.getActionId()==1).mapToInt(ContainerResult::getAmount).sum()!=2)throw new AssertionError("CoreProtect actor or named-item metadata missing");
                 var passed=List.of("CoreProtect database persists named-item additions and removals with actor", "CoreProtect cancelled API operation creates no additional item record", "CoreProtect independent drawer cells create no cross-cell removals", "CoreProtect database preserves a 2147483647 item transaction without splitting stacks", "CoreProtect interleaved actors retain their own exact transaction amounts", "CoreProtect native hopper records contain no duplicates or cancelled attempts");
-                Bukkit.getScheduler().runTask(plugin,()->success.accept(passed));
+                var compact=api.containerLookup(new Location(simple.getWorld(),68,10,65),120);
+                if(compact==null || total(compact,Material.DIAMOND,1)!=9 || total(compact,Material.DIAMOND_BLOCK,1)!=0)
+                    throw new AssertionError("CoreProtect two-tier compacting drawer: "+(compact==null?"no rows":describe(compact)));
+                var verified=new ArrayList<>(passed);
+                verified.add("CoreProtect records only the smallest denomination of a two-tier compacting drawer");
+                Bukkit.getScheduler().runTask(plugin,()->success.accept(verified));
             }catch(Throwable problem){Bukkit.getScheduler().runTask(plugin,()->failure.accept(problem));}
         });
     }

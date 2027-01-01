@@ -59,6 +59,10 @@ public final class RuntimeAudit {
         if(Boolean.getBoolean("storagedrawers.ce.recovery")){recover();return;}
         check("100 registered blocks",CraftEngineBlocks.loadedBlocks().keySet().stream().filter(k->k.namespace().equals("storagedrawers")).count()==100);
         check("159 registered items",CraftEngineItems.loadedItems().keySet().stream().filter(k->k.namespace().equals("storagedrawers")).count()==159);
+        var names=new JsonObject();
+        for(var key:CraftEngineItems.loadedItems().keySet())if(key.namespace().equals("storagedrawers"))
+            Item.byId(key).itemNameJson().ifPresent(name->names.addProperty(key.toString(),name.toString()));
+        report.add("registeredItemNames",names);
         int hollowStates=0;boolean floorVisible=true,sideVisible=true;
         for(var definition:CraftEngineBlocks.loadedBlocks().values()){
             var behavior=definition.defaultState().behavior().getFirst(com.cendreal.storagedrawers.compatibility.craftengine.DrawerBehavior.class);
@@ -107,6 +111,9 @@ public final class RuntimeAudit {
         var drop=world.getNearbyEntities(broken.clone().add(.5,.5,.5),2,2,2).stream().filter(e->e instanceof org.bukkit.entity.Item).map(e->((org.bukkit.entity.Item)e).getItemStack()).filter(i->BukkitAdaptor.adapt(i).hasTag(DrawerController.DATA_KEY)).findFirst().orElse(null);
         check("actual break drops portable contents",drop!=null && drop.getMaxStackSize()==1);
         createPlayer(pos(74,10,63));
+        shortCompactingTest(BukkitAdaptor.adapt(drop.clone()));
+        portableInputTests(BukkitAdaptor.adapt(drop.clone()));
+        shulkerSwapTest(BukkitAdaptor.adapt(drop.clone()));
         nativeBreakTests();
         breakPolicyTests();
         Location replacement=pos(74,10,67);replacement.getBlock().setType(Material.AIR);replacement.clone().subtract(0,1,0).getBlock().setType(Material.STONE);
@@ -143,6 +150,8 @@ public final class RuntimeAudit {
     private void createPlayer(Location at){
         var server=MinecraftServer.getServer();var level=((CraftWorld)world).getHandle();var profile=new GameProfile(UUID.randomUUID(),"DrawerAudit");var nativePlayer=new ServerPlayer(server,level,profile,ClientInformation.createDefault());nativePlayer.setPos(at.getX(),at.getY(),at.getZ());
         var connection=new Connection(PacketFlow.SERVERBOUND);connection.channel=playerChannel=new EmbeddedChannel();connection.address=new java.net.InetSocketAddress("127.0.0.1",0);nativePlayer.connection=new ServerGamePacketListenerImpl(server,connection,nativePlayer,CommonListenerCookie.createInitial(profile,false));
+        // Register the test player with Paper so it processes native container clicks.
+        level.addNewPlayer(nativePlayer);
         player=nativePlayer.getBukkitEntity();BukkitCraftEngine.instance().networkManager().addFakePlayer(player);
     }
     private void click(org.bukkit.inventory.InventoryView view,int raw,ClickType type,InventoryAction action){Bukkit.getPluginManager().callEvent(new InventoryClickEvent(view,raw<45?org.bukkit.event.inventory.InventoryType.SlotType.CONTAINER:org.bukkit.event.inventory.InventoryType.SlotType.QUICKBAR,raw,type,action));}
@@ -242,6 +251,17 @@ public final class RuntimeAudit {
         player.closeInventory();
     }
     private void afterHoppers(DrawerController d){try{
+        var compact=drawer(pos(68,10,65));
+        var input=((Hopper)pos(68,11,65).getBlock().getState()).getInventory();
+        check("hopper fills the diamond chain but keeps unrelated items",
+            compact.count(0)==1 && compact.count(1)==9 && compact.template(2).isEmpty()
+                && input.contains(Material.DIRT) && !input.contains(Material.DIAMOND));
+        check("unused compacting slot rejects unrelated manual deposits",
+            compact.put(2,item(Material.DIRT),1,BukkitAdaptor.adapt(player))==0
+                && compact.count(1)==9 && compact.template(2).isEmpty());
+        var access=plugin.getApi().getDrawer(pos(68,10,65)).orElseThrow();
+        check("setting a count on an unused tier cannot clear other tiers",
+            !access.setCount(2,0) && access.getCount(1)==9);
         var top=(Hopper)hopperDrawer.clone().add(0,1,0).getBlock().getState();var bottom=(Hopper)hopperDrawer.clone().subtract(0,1,0).getBlock().getState();var chest=(org.bukkit.block.Chest)hopperDrawer.clone().subtract(0,2,0).getBlock().getState();
         int output=Arrays.stream(chest.getBlockInventory().getContents()).filter(Objects::nonNull).mapToInt(ItemStack::getAmount).sum();int remaining=Arrays.stream(top.getInventory().getContents()).filter(Objects::nonNull).mapToInt(ItemStack::getAmount).sum()+Arrays.stream(bottom.getInventory().getContents()).filter(Objects::nonNull).mapToInt(ItemStack::getAmount).sum();
         report.addProperty("hopperChestOutput",output);report.addProperty("hopperDrawerCount",d.count(0));report.addProperty("hopperRemaining",remaining);check("real hopper input/output conserves items",output==8 && remaining==0 && d.count(0)==0);
@@ -261,7 +281,12 @@ public final class RuntimeAudit {
     private Item custom(String id){return Item.byId(Key.of("storagedrawers:"+id));}
     private void recover() throws java.io.IOException {
         var previous=JsonParser.parseString(Files.readString(plugin.getDataFolder().toPath().resolve("runtime-audit.json"))).getAsJsonObject();check("initial runtime audit passed",previous.get("passed").getAsBoolean());check("restart uses the exact tested plugin artifact",previous.get("artifactSha256").getAsString().equals(plugin.artifactHash()));String name=previous.get("world").getAsString();world=new WorldCreator(name).createWorld();report.addProperty("world",name);world.getChunkAt(4,4).addPluginChunkTicket(plugin);world.getChunkAt(5,4).addPluginChunkTicket(plugin);if(previous.has("apiPersistence"))world.getChunkAt(6,5).addPluginChunkTicket(plugin);
-        Bukkit.getScheduler().runTaskLater(plugin,()->{try{var restored=drawer(pos(74,10,67));check("full server restart restores portable contents",restored!=null&&restored.count(0)==127&&restored.locked()&&restored.has("iron_storage_upgrade"));var framed=drawer(pos(92,10,74));check("full server restart restores frame and contents",framed!=null&&framed.behavior.framed&&framed.count(0)==23&&framed.frame().side().equals("minecraft:stone"));var table=(com.cendreal.storagedrawers.module.frame.FramingController)node(pos(90,10,74));check("full server restart restores framing inputs",table!=null&&table.input(0).id().equals(Key.of("storagedrawers:oak_full_drawers_1"))&&table.input(1).id().equals(Key.of("minecraft:stone")));var partition=drawer(pos(82,10,70));check("full server restart restores repartition",partition!=null&&partition.count(0)+partition.count(1)+partition.count(2)+partition.count(3)==127);check("full server restart restores collection",drawer(pos(90,10,70)).count(0)==7);if(previous.has("apiPersistence"))recoverApi();report.addProperty("passed",true);finish();}catch(Throwable t){fail(t);}},40);
+        Bukkit.getScheduler().runTaskLater(plugin,()->{try{
+            var compact=drawer(pos(68,10,65));
+            check("restart preserves the two-tier chain and its unused slot",
+                compact!=null && compact.count(0)==1 && compact.count(1)==9 && compact.template(2).isEmpty()
+                    && compact.template(0).isSimilar(item(Material.DIAMOND_BLOCK)) && compact.template(1).isSimilar(item(Material.DIAMOND)));
+            var restored=drawer(pos(74,10,67));check("full server restart restores portable contents",restored!=null&&restored.count(0)==127&&restored.locked()&&restored.has("iron_storage_upgrade"));var framed=drawer(pos(92,10,74));check("full server restart restores frame and contents",framed!=null&&framed.behavior.framed&&framed.count(0)==23&&framed.frame().side().equals("minecraft:stone"));var table=(com.cendreal.storagedrawers.module.frame.FramingController)node(pos(90,10,74));check("full server restart restores framing inputs",table!=null&&table.input(0).id().equals(Key.of("storagedrawers:oak_full_drawers_1"))&&table.input(1).id().equals(Key.of("minecraft:stone")));var partition=drawer(pos(82,10,70));check("full server restart restores repartition",partition!=null&&partition.count(0)+partition.count(1)+partition.count(2)+partition.count(3)==127);check("full server restart restores collection",drawer(pos(90,10,70)).count(0)==7);if(previous.has("apiPersistence"))recoverApi();report.addProperty("passed",true);finish();}catch(Throwable t){fail(t);}},40);
     }
     private void recoverApi(){
         var api=plugin.getApi();var handle=api.getDrawer(pos(108,10,80)).orElseThrow();ItemStack named=new ItemStack(Material.DIAMOND);named.editMeta(meta->meta.displayName(net.kyori.adventure.text.Component.text("Persistent SDK item")));
@@ -270,6 +295,93 @@ public final class RuntimeAudit {
         check("restart preserves API settings and priority",handle.isLocked()&&!handle.isQuantityVisible()&&handle.isConcealed()&&handle.isSuspended()&&handle.getPriority()==2);
         var compact=api.getDrawer(pos(102,10,80)).orElseThrow();check("restart preserves API compacting base units",compact.getCount(0)==2&&compact.getCount(1)==18&&compact.getCount(2)==162);
         var frame=api.getDrawer(pos(104,10,80)).orElseThrow();check("restart preserves API frame replacement and contents",frame.getCount(0)==23&&frame.getFrame().side().equals("minecraft:deepslate"));
+    }
+    private void shortCompactingTest(Item filledDrawer){
+        var actor=BukkitAdaptor.adapt(player);
+        var compact=place("compacting_drawers_3",pos(68,10,65));
+        check("rejected filled drawer leaves the compacting drawer unassigned",
+            compact.put(0,filledDrawer,1,actor)==0 && compact.template(0).isEmpty());
+        check("first deposit can seed a two-tier chain from the third slot",
+            compact.put(2,item(Material.DIAMOND),8,actor)==8 && compact.count(1)==8 && compact.template(2).isEmpty());
+        var input=pos(68,11,65).getBlock();
+        input.setType(Material.HOPPER);
+        var inventory=((Hopper)input.getState()).getInventory();
+        inventory.setItem(0,new ItemStack(Material.DIAMOND));
+        inventory.setItem(1,new ItemStack(Material.DIRT));
+    }
+    private void portableInputTests(Item filledDrawer){
+        var actor=BukkitAdaptor.adapt(player);
+        var target=place("oak_full_drawers_4",pos(66,10,68));
+        actor.setItemInHand(InteractionHand.MAIN_HAND,filledDrawer.copy());
+        player.setSneaking(true);
+        try {
+            var hit=new BlockHitResult(new Vec3d(66.25,10.25,68),Direction.NORTH,new BlockPos(66,10,68),false);
+            var use=new UseOnContext(actor,InteractionHand.MAIN_HAND,filledDrawer,hit);
+            check("repartition test uses the front face while sneaking",
+                use.isSecondaryUseActive() && target.blockEntity().blockState.get(target.behavior.facing)==Direction.NORTH);
+            target.behavior.useOnBlock(use,target.blockEntity().blockState);
+            check("repartition cannot consume a portable drawer with contents",
+                drawer(pos(66,10,68))==target && actor.getItemInHand(InteractionHand.MAIN_HAND).isSimilar(filledDrawer)
+                    && actor.getItemInHand(InteractionHand.MAIN_HAND).count()==1);
+        } finally {player.setSneaking(false);}
+
+        var bulk=place("compacting_drawers_3",pos(68,10,69));
+        var hit=new BlockHitResult(new Vec3d(68.25,10.25,69),Direction.NORTH,new BlockPos(68,10,69),false);
+        actor.setItemInHand(InteractionHand.MAIN_HAND,item(Material.DIAMOND).count(3));
+        player.getInventory().setItem(9,new ItemStack(Material.DIAMOND,5));
+        for(int i=0;i<2;i++){
+            var held=actor.getItemInHand(InteractionHand.MAIN_HAND);
+            bulk.behavior.useOnBlock(new UseOnContext(actor,InteractionHand.MAIN_HAND,held,hit),bulk.blockEntity().blockState);
+            if(i==0)check("initial front click resolves the diamond tier",bulk.count(1)==3 && held.isEmpty());
+        }
+        check("second front click deposits the first click's denomination",
+            bulk.count(1)==8 && !player.getInventory().contains(Material.DIAMOND));
+        player.getInventory().setItem(9,null);
+        bulk.put(1,item(Material.DIAMOND),bulk.capacity(1)-bulk.count(1));
+        for(var upgrade:List.of("redstone_upgrade","min_redstone_upgrade","max_redstone_upgrade")){
+            check("full two-tier drawer gives signal 15 with "+upgrade,bulk.replaceUpgrade(0,upgrade) && bulk.signal()==15);
+        }
+        check("empty compacting drawer gives no signal",bulk.replaceCompacting(Item.empty(),0) && bulk.signal()==0);
+
+        var at=pos(66,10,70);
+        var ordinary=place("oak_full_drawers_1",at);
+        var handle=plugin.getApi().getDrawer(at).orElseThrow();
+        var config=plugin.getConfig();
+        boolean original=config.getBoolean("detached-drawers.force-capacity-check");
+        config.set("detached-drawers.force-capacity-check",true);
+        try {
+            check("one-stack fixture",ordinary.install("one_stack_upgrade") && ordinary.put(0,item(Material.STONE),3)==3);
+            var detached=handle.detach(0,player);
+            check("attachment rejects unrelated items",!handle.attach(0,new ItemStack(Material.DIRT),player) && handle.isMissing(0));
+            check("one-stack drawer fits its original slot with capacity checks",
+                handle.attach(0,detached,player) && handle.getCount(0)==3);
+        } finally {config.set("detached-drawers.force-capacity-check",original);}
+    }
+    private void shulkerSwapTest(Item filledDrawer){
+        var box=pos(74,10,62).getBlock();
+        box.setType(Material.SHULKER_BOX);
+        var view=player.openInventory(((org.bukkit.block.ShulkerBox)box.getState()).getInventory());
+        var nativePlayer=((org.bukkit.craftbukkit.entity.CraftPlayer)player).getHandle();
+        var menu=nativePlayer.containerMenu;
+        var previous=player.getInventory().getItemInOffHand();
+        try {
+            for(var stack:List.of(new ItemStack(Material.STONE),(ItemStack)filledDrawer.platformItem())){
+                player.getInventory().setItemInOffHand(stack.clone());
+                nativePlayer.connection.handleContainerClick(new net.minecraft.network.protocol.game.ServerboundContainerClickPacket(
+                    menu.containerId,menu.getStateId(),(short)0,(byte)40,net.minecraft.world.inventory.ContainerInput.SWAP,
+                    new it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap<>(),net.minecraft.network.HashedStack.EMPTY));
+                if(stack.getType()==Material.STONE){
+                    check("native offhand swap accepts ordinary items",view.getTopInventory().contains(Material.STONE));
+                    view.getTopInventory().clear();
+                }else{
+                    check("shulker offhand swap respects the drawer nesting setting",
+                        view.getTopInventory().isEmpty() && player.getInventory().getItemInOffHand().isSimilar(stack));
+                }
+            }
+        } finally {
+            player.getInventory().setItemInOffHand(previous);
+            player.closeInventory();
+        }
     }
     private void advancedTests(){
         var actor=BukkitAdaptor.adapt(player);var a=place("oak_full_drawers_1",pos(80,10,70));
@@ -294,6 +406,21 @@ public final class RuntimeAudit {
         buttonTests();customCompactingTest();
         Item balanced=balance1.detach(0);balance2.put(0,item(Material.COBBLESTONE),16,actor);check("reattaching a balanced drawer redistributes conserved contents",balance1.attach(0,balanced,actor)&&balance1.count(0)==16&&balance2.count(0)==16);
         frameTests();craftTests();
+        var portableRemote=place("oak_full_drawers_1",pos(88,10,68));
+        check("remote connected before pickup",portableRemote.install(bound) && root.container().view().drawers().contains(portableRemote));
+        var dropped=breakAndCollect(pos(88,10,68),"oak_full_drawers_1");
+        placeItem(dropped,pos(88,10,68));
+        check("placing a bound drawer reconnects it without another tool interaction",
+            root.container().view().drawers().contains(drawer(pos(88,10,68))));
+    }
+    private Item breakAndCollect(Location at,String id){
+        check("break "+id,CraftEngineBlocks.remove(at.getBlock(),null,false,true,false));
+        var drop=world.getNearbyEntities(at.clone().add(.5,.5,.5),1,1,1).stream()
+            .filter(e->e instanceof org.bukkit.entity.Item).map(e->(org.bukkit.entity.Item)e)
+            .filter(e->BukkitAdaptor.adapt(e.getItemStack()).id().equals(Key.of("storagedrawers:"+id))).findFirst().orElseThrow();
+        var item=BukkitAdaptor.adapt(drop.getItemStack().clone());
+        drop.remove();
+        return item;
     }
     private void customCompactingTest(){var compress=new ShapedRecipe(new NamespacedKey("storagedrawers","audit_compact"),(ItemStack)custom("obsidian_storage_upgrade").platformItem()).shape("AA","AA");compress.setIngredient('A',new RecipeChoice.ExactChoice((ItemStack)custom("upgrade_template").platformItem()));var reverse=new ShapelessRecipe(new NamespacedKey("storagedrawers","audit_unpack"),(ItemStack)custom("upgrade_template").count(4).platformItem());reverse.addIngredient(new RecipeChoice.ExactChoice((ItemStack)custom("obsidian_storage_upgrade").platformItem()));Bukkit.addRecipe(compress);Bukkit.addRecipe(reverse);try{var chain=new CompactingRules().chain(custom("upgrade_template"),2);check("custom CE compacting uses reversible exact recipes",chain!=null&&chain.items()[0].id().equals(Key.of("storagedrawers:obsidian_storage_upgrade"))&&chain.factors()[0]==4);}finally{Bukkit.removeRecipe(compress.getKey());Bukkit.removeRecipe(reverse.getKey());}}
     private void buttonTests(){CraftEngineBlocks.place(pos(94,10,80),Key.of("storagedrawers:controller"),false);var leaf=place("oak_full_drawers_1",pos(94,10,79));buttonLocation=pos(94,10,81);var definition=CraftEngineBlocks.byId(Key.of("storagedrawers:keybutton_drawer"));var behavior=definition.defaultState().behavior().getFirst(com.cendreal.storagedrawers.compatibility.craftengine.DrawerBehavior.class);var state=definition.defaultState().with(behavior.facing,Direction.SOUTH).with(behavior.face,"wall");check("button supported placement",CraftEngineBlocks.place(buttonLocation,state,false));var actor=BukkitAdaptor.adapt(player);var hit=new BlockHitResult(new Vec3d(94.5,10.5,81.9),Direction.SOUTH,new BlockPos(94,10,81),false);behavior.useWithoutItem(new UseOnContext(actor,InteractionHand.MAIN_HAND,Item.empty(),hit),state);state=CraftEngineBlocks.getCustomBlockState(buttonLocation.getBlock());check("button toggles attached controller group",state.get(behavior.powered)&&leaf.locked());var nativeState=(net.minecraft.world.level.block.state.BlockState)state.customBlockState().minecraftState();var level=((CraftWorld)world).getHandle();var position=new net.minecraft.core.BlockPos(94,10,81);check("button has no collision and directional strong signal",nativeState.getCollisionShape(level,position).isEmpty()&&nativeState.getDirectSignal(level,position,net.minecraft.core.Direction.SOUTH)==15&&nativeState.getDirectSignal(level,position,net.minecraft.core.Direction.NORTH)==0);}
@@ -303,6 +430,24 @@ public final class RuntimeAudit {
         Item base=custom("oak_full_drawers_1");base.customNameJson(JsonParser.parseString("{\"text\":\"Framed audit\"}"));var contents=com.cendreal.storagedrawers.module.crafting.StorageRecipe.emptyContents(base.id(),1);var slot=contents.getCompound("slot0");slot.putInt("count",23);slot.put("item",net.momirealms.craftengine.bukkit.util.ItemStackUtils.saveMinecraftItemStackAsTag(item(Material.DIAMOND).minecraftItem()));base.setSparrowTag(contents,DrawerController.DATA_KEY);base.maxStackSize(1);
         check("framing accepts real material inputs",table.set(0,base)&&table.set(1,item(Material.STONE))&&table.set(2,item(Material.OAK_PLANKS))&&table.set(3,item(Material.GOLD_BLOCK)));Item framed=table.craft(1);check("framing consumes inputs once",!framed.isEmpty()&&table.result().isEmpty()&&table.input(0).isEmpty());
         placeItem(framed.copy(),pos(92,10,74));var drawer=drawer(pos(92,10,74));check("framed CE placement restores contents and materials",drawer!=null&&drawer.behavior.framed&&drawer.count(0)==23&&drawer.frame().side().equals("minecraft:stone"));check("unframing preserves base metadata",table.set(0,framed)&&table.input(0).customNameJson().equals(base.customNameJson())&&table.input(0).id().equals(base.id())&&table.input(1).id().equals(Key.of("minecraft:stone")));
+        for(int i=0;i<4;i++)table.set(i,Item.empty());
+        var test=pos(94,10,77);
+        placeItem(framed.copy(),test);
+        check("empty the framed drawer before unframing",drawer(test).take(0,23).count()==23);
+        var empty=breakAndCollect(test,"framed_full_drawers_1");
+        // Exercise an old frame that also serialized a populated drawer inside its shell.
+        var shell=com.cendreal.storagedrawers.module.frame.FrameData.read(empty);
+        var saved=(net.momirealms.craftengine.libraries.nbt.CompoundTag)net.momirealms.craftengine.bukkit.util.ItemStackUtils.saveMinecraftItemStackAsTag(base.minecraftItem());
+        var legacy=empty.copy();
+        new com.cendreal.storagedrawers.module.frame.FrameData(shell.base(),shell.side(),shell.trim(),shell.front(),saved,shell.dataVersion()).apply(legacy);
+        check("old frame uses current empty inventory",table.set(0,legacy)
+            && !table.input(0).hasTag(DrawerController.DATA_KEY) && table.input(0).maxStackSize()==custom("oak_full_drawers_1").maxStackSize());
+        for(int i=0;i<4;i++)table.set(i,Item.empty());
+        check("unframing an emptied drawer cannot restore old inventory",
+            table.set(0,empty) && !table.input(0).hasTag(DrawerController.DATA_KEY)
+                && table.input(0).customNameJson().equals(base.customNameJson()));
+        for(int i=0;i<4;i++)table.set(i,Item.empty());
+        check("restore populated framing fixture",table.set(0,framed) && table.input(0).hasTag(DrawerController.DATA_KEY));
     }
     private ItemStack craft(ItemStack[] matrix){
         player.setItemOnCursor(null);player.openWorkbench(player.getLocation(),true);var inventory=(CraftingInventory)player.getOpenInventory().getTopInventory();inventory.setMatrix(matrix);var nativePlayer=((org.bukkit.craftbukkit.entity.CraftPlayer)player).getHandle();var menu=(net.minecraft.world.inventory.CraftingMenu)nativePlayer.containerMenu;menu.slotsChanged(menu.craftSlots);ItemStack preview=inventory.getResult();if(preview==null||preview.isEmpty())return new ItemStack(Material.AIR);menu.clicked(0,0,net.minecraft.world.inventory.ContainerInput.PICKUP,nativePlayer);return player.getItemOnCursor().clone();
@@ -310,8 +455,31 @@ public final class RuntimeAudit {
     private void craftTests(){
         ItemStack[] grid=new ItemStack[9];grid[0]=(ItemStack)custom("oak_full_drawers_1").platformItem();grid[1]=(ItemStack)custom("iron_storage_upgrade").platformItem();ItemStack upgraded=craft(grid);check("native special upgrade crafting assembles contents",!upgraded.isEmpty()&&BukkitAdaptor.adapt(upgraded).hasTag(DrawerController.DATA_KEY));var inventory=(CraftingInventory)player.getOpenInventory().getTopInventory();check("native special crafting consumes each input",Arrays.stream(inventory.getMatrix()).allMatch(s->s==null||s.isEmpty()));
         grid=new ItemStack[9];for(int i:new int[]{1,3,5,7})grid[i]=new ItemStack(Material.IRON_NUGGET);grid[4]=(ItemStack)custom("drawer_key").platformItem();ItemStack ring=craft(grid);check("native keyring recipe",!ring.isEmpty()&&com.cendreal.storagedrawers.module.interaction.RingTools.effectiveKey(BukkitAdaptor.adapt(ring)).equals("drawer_key"));
-        grid=new ItemStack[9];grid[0]=upgraded;grid[1]=new ItemStack(Material.OAK_PLANKS);ItemStack invalid=craft(grid);check("ordinary recipes reject filled portable items",invalid.isEmpty());player.closeInventory();
+        grid=new ItemStack[9];
+        Arrays.setAll(grid,i->new ItemStack(Material.STICK));
+        grid[4]=(ItemStack)custom("oak_full_drawers_1").platformItem();
+        var templates=craft(grid);
+        check("plain drawer crafts four upgrade templates",templates.getAmount()==4 && BukkitAdaptor.adapt(templates).id().equals(Key.of("storagedrawers:upgrade_template")));
+        Arrays.setAll(grid,i->new ItemStack(Material.STICK));
+        grid[4]=upgraded.clone();
+        var invalid=craft(grid);
+        var remaining=((CraftingInventory)player.getOpenInventory().getTopInventory()).getMatrix();
+        check("ordinary recipes reject filled portable items",invalid.isEmpty() && remaining[4]!=null && remaining[4].isSimilar(upgraded));
+        player.closeInventory();
     }
     private void fail(Throwable t){report.addProperty("passed",false);report.addProperty("error",t.toString());plugin.getLogger().log(java.util.logging.Level.SEVERE,"StorageDrawers runtime audit",t);finish();}
-    private void finish(){try{if(player!=null){player.closeInventory();BukkitCraftEngine.instance().networkManager().removeFakePlayer(player);}Files.createDirectories(plugin.getDataFolder().toPath());Files.writeString(plugin.getDataFolder().toPath().resolve(Boolean.getBoolean("storagedrawers.ce.recovery")?"recovery-audit.json":"runtime-audit.json"),new GsonBuilder().setPrettyPrinting().create().toJson(report));}catch(Exception e){throw new IllegalStateException(e);}finally{if(Boolean.getBoolean("storagedrawers.ce.auditStop"))Bukkit.getScheduler().runTaskLater(plugin,Bukkit::shutdown,10);}}
+    private void finish(){
+        try{
+            if(player!=null){
+                player.closeInventory();
+                BukkitCraftEngine.instance().networkManager().removeFakePlayer(player);
+                var active=((org.bukkit.craftbukkit.entity.CraftPlayer)player).getHandle();
+                active.level().removePlayerImmediately(active,net.minecraft.world.entity.Entity.RemovalReason.DISCARDED);
+            }
+            Files.createDirectories(plugin.getDataFolder().toPath());
+            var name=Boolean.getBoolean("storagedrawers.ce.recovery")?"recovery-audit.json":"runtime-audit.json";
+            Files.writeString(plugin.getDataFolder().toPath().resolve(name),new GsonBuilder().setPrettyPrinting().create().toJson(report));
+        }catch(Exception e){throw new IllegalStateException(e);}
+        finally{if(Boolean.getBoolean("storagedrawers.ce.auditStop"))Bukkit.getScheduler().runTaskLater(plugin,Bukkit::shutdown,10);}
+    }
 }
