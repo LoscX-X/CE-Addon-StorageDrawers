@@ -1,6 +1,6 @@
 # CE-Addon-StorageDrawers
 
-[简体中文](README.md) · English · [Download the CE pack](https://raw.githubusercontent.com/LoscX-X/CE-Addon-StorageDrawers/main/CE-Addon-StorageDrawers-CE-resources.zip) · [Report an issue](https://github.com/LoscX-X/CE-Addon-StorageDrawers/issues)
+[简体中文](README.md) · English · [Plugin JAR](https://github.com/LoscX-X/CE-Addon-StorageDrawers/releases/download/v26.3.0-dev/CE-Addon-StorageDrawers.jar) · [CE pack](https://github.com/LoscX-X/CE-Addon-StorageDrawers/releases/download/v26.3.0-dev/CE-Addon-StorageDrawers-CE-resources.zip) · [Release notes](https://github.com/LoscX-X/CE-Addon-StorageDrawers/releases/tag/v26.3.0-dev) · [Report an issue](https://github.com/LoscX-X/CE-Addon-StorageDrawers/issues)
 
 ![Illustration of wooden storage drawers with one, two and four compartments](assets/drawers.png)
 
@@ -8,10 +8,10 @@ This port of [StorageDrawers](https://github.com/jaquadro/StorageDrawers) brings
 
 ## Installation
 
-Use **Paper 26.3, Java 25 and CraftEngine 26.10-SNAPSHOT**. The repository provides plugin source and a CE pack. **The ZIP contains the CE configuration and assets. Build the plugin JAR separately.**
+Use **Paper 26.3, Java 25 and CraftEngine 26.10-SNAPSHOT**. Download both the plugin JAR and the matching CE pack from the [v26.3.0-dev preview](https://github.com/LoscX-X/CE-Addon-StorageDrawers/releases/tag/v26.3.0-dev). You can also [build the plugin from source](BUILD.md).
 
-1. [Build the plugin](BUILD.md). Stop the server, move any legacy `StorageDrawers-CE.jar` out of `plugins/` and add `CE-Addon-StorageDrawers.jar`.
-2. Extract the [CE pack](CE-Addon-StorageDrawers-CE-resources.zip). Check that `plugins/CraftEngine/resources/storagedrawers/pack.yml` exists.
+1. Stop the server, remove the previous plugin JAR and place `CE-Addon-StorageDrawers.jar` in `plugins/`.
+2. Extract `CE-Addon-StorageDrawers-CE-resources.zip` into `plugins/CraftEngine/resources/`. Check that `plugins/CraftEngine/resources/storagedrawers/pack.yml` exists.
 3. Start the server and run `/ce reload all`. Have players load the generated resource pack. If using the CraftEngine client mod, set `resource-pack.generate-mod-assets` to `true` in CraftEngine before generating the pack.
 4. Open **StorageDrawers · 储物抽屉** in the CraftEngine item browser. Place an oak drawer and try storing and retrieving cobblestone. The in-game menus are in Chinese.
 

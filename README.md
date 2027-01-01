@@ -1,6 +1,6 @@
 # CE-Addon-StorageDrawers
 
-简体中文 · [English](README.en.md) · [下载 CE 包](https://raw.githubusercontent.com/LoscX-X/CE-Addon-StorageDrawers/main/CE-Addon-StorageDrawers-CE-resources.zip) · [反馈问题](https://github.com/LoscX-X/CE-Addon-StorageDrawers/issues)
+简体中文 · [English](README.en.md) · [下载插件 JAR](https://github.com/LoscX-X/CE-Addon-StorageDrawers/releases/download/v26.3.0-dev/CE-Addon-StorageDrawers.jar) · [下载汉化 CE 包](https://github.com/LoscX-X/CE-Addon-StorageDrawers/releases/download/v26.3.0-dev/CE-Addon-StorageDrawers-CE-resources.zip) · [更新日志](https://github.com/LoscX-X/CE-Addon-StorageDrawers/releases/tag/v26.3.0-dev) · [反馈问题](https://github.com/LoscX-X/CE-Addon-StorageDrawers/issues)
 
 ![储物抽屉插画，展示单格、双格和四格木质抽屉](assets/drawers.png)
 
@@ -8,10 +8,10 @@
 
 ## 安装
 
-需要 **Paper 26.3、Java 25、CraftEngine 26.10-SNAPSHOT**。本仓库提供插件源码和配套 CE 包。**ZIP 只含 CE 配置和资源，插件 JAR 需要另行构建。**
+需要 **Paper 26.3、Java 25、CraftEngine 26.10-SNAPSHOT**。请下载 [v26.3.0-dev 预发行版](https://github.com/LoscX-X/CE-Addon-StorageDrawers/releases/tag/v26.3.0-dev)中的插件 JAR 和配套 CE 包。也可以[从源码构建插件](BUILD.md)。
 
-1. 按[构建说明](BUILD.md)生成 `CE-Addon-StorageDrawers.jar`，停服后放入 `plugins/`。升级时先移出旧的 `StorageDrawers-CE.jar`。
-2. 解压 [CE 包](CE-Addon-StorageDrawers-CE-resources.zip)，确认服务器上存在 `plugins/CraftEngine/resources/storagedrawers/pack.yml`。
+1. 停服后移出旧版插件 JAR，将 `CE-Addon-StorageDrawers.jar` 放入 `plugins/`。
+2. 将 `CE-Addon-StorageDrawers-CE-resources.zip` 解压到 `plugins/CraftEngine/resources/`，确认存在 `plugins/CraftEngine/resources/storagedrawers/pack.yml`。
 3. 启服后执行 `/ce reload all`，让玩家加载新生成的合并资源包。使用 CraftEngine 客户端模组时，先将 CE 的 `resource-pack.generate-mod-assets` 设为 `true`。
 4. 在 CraftEngine 物品浏览器找到 **StorageDrawers · 储物抽屉**，放置一个橡木抽屉，用圆石试一次存取。
 
